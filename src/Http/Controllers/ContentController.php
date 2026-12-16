@@ -5,7 +5,6 @@ namespace KuboKolibri\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use KuboKolibri\Client\KolibriClient;
-use KuboKolibri\Models\CurriculumMap;
 use KuboKolibri\Services\AdaptiveEngine;
 use KuboKolibri\Services\ContentResolver;
 use KuboKolibri\Services\KolibriSessionBridge;
@@ -101,30 +100,6 @@ class ContentController extends Controller
     }
 
     /**
-     * Create a curriculum mapping.
-     */
-    public function createMapping(Request $request)
-    {
-        $this->authorizeStaff();
-
-        $validated = $request->validate([
-            'school_id' => 'required|exists:schools,id',
-            'subject_id' => 'required|exists:subjects,id',
-            'topic_id' => 'nullable|exists:topics,id',
-            'kolibri_channel_id' => 'required|uuid',
-            'kolibri_node_id' => 'required|uuid',
-            'content_kind' => 'required|in:exercise,video,html5,document,audio',
-            'display_order' => 'integer|min:0',
-        ]);
-
-        $validated['mapped_by'] = $request->user()->id;
-
-        $map = CurriculumMap::create($validated);
-
-        return response()->json($map, 201);
-    }
-
-    /**
      * Server-side proxy for checking Kolibri exercise completion.
      * Avoids CORS issues — the browser polls this KUBO endpoint,
      * KUBO's server checks Kolibri's API.
@@ -150,21 +125,9 @@ class ContentController extends Controller
     }
 
     /**
-     * Delete a curriculum mapping.
-     */
-    public function deleteMapping(int $mapId)
-    {
-        $this->authorizeStaff();
-
-        CurriculumMap::findOrFail($mapId)->delete();
-
-        return response()->json(null, 204);
-    }
-
-    /**
-     * Guard the curriculum-authoring endpoints: only staff may read the Kolibri
-     * catalogue or create/delete mappings. Mirrors the route-level `role` gate so
-     * the check holds even if the middleware alias isn't registered.
+     * Guard the catalogue endpoints: only staff may read the Kolibri catalogue.
+     * Mirrors the route-level `role` gate so the check holds even if the
+     * middleware alias isn't registered.
      */
     private function authorizeStaff(): void
     {
