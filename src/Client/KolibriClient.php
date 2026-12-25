@@ -119,16 +119,75 @@ class KolibriClient
      * kolibri-delegated-session plugin (kolibri-plugin/ in this repo) enabled in
      * Kolibri. The client's own (admin) session is untouched.
      *
-     * @return array{kolibri: string, kolibri_csrftoken: ?string}|null  null when the plugin is absent or refuses
+     * @return array{kolibri: string, kolibri_csrftoken: ?string}
+     *
+     * @throws DelegatedSessionUnavailable
      */
-    public function openDelegatedSession(string $kolibriUserId): ?array
+    public function openDelegatedSession(string $kolibriUserId): array
     {
-        $minted = $this->post('/delegated-session/api/session/', ['user' => $kolibriUserId]);
-        $session = $minted['session']['value'] ?? null;
+        try {
+            $response = $this->http->post('/delegated-session/api/session/', [
+                'json' => ['user' => $kolibriUserId],
+                'headers' => array_filter(['X-CSRFToken' => $this->csrfToken]),
+                'http_errors' => false,
+            ]);
+        } catch (GuzzleException $e) {
+            throw new DelegatedSessionUnavailable(DelegatedSessionUnavailable::UNREACHABLE, $e);
+        }
 
-        return $session
-            ? ['kolibri' => $session, 'kolibri_csrftoken' => $minted['csrf']['token'] ?? null]
-            : null;
+        $answer = json_decode((string) $response->getBody(), true);
+        if (!empty($answer['session']['value'])) {
+            return [
+                'kolibri' => $answer['session']['value'],
+                'kolibri_csrftoken' => $answer['csrf']['token'] ?? null,
+            ];
+        }
+
+        // The plugin refuses with an error id. A 404 without one is Kolibri's own
+        // "no such page": the plugin is not there.
+        throw new DelegatedSessionUnavailable($answer[0]['id'] ?? ($response->getStatusCode() === 404
+            ? DelegatedSessionUnavailable::NOT_INSTALLED
+            : DelegatedSessionUnavailable::UNEXPECTED_ANSWER));
+    }
+
+    /**
+     * The Kolibri user a session belongs to, or null when it is not signed in.
+     *
+     * @param  array{kolibri: string, kolibri_csrftoken: ?string}  $session
+     */
+    public function sessionUserId(array $session): ?string
+    {
+        return $this->asLearner($session, 'PUT')['user_id'] ?? null;
+    }
+
+    /**
+     * Sign a session out in Kolibri.
+     *
+     * @param  array{kolibri: string, kolibri_csrftoken: ?string}  $session
+     */
+    public function endSession(array $session): void
+    {
+        $this->asLearner($session, 'DELETE');
+    }
+
+    /** Call Kolibri's session endpoint with a learner's cookies instead of the admin's. */
+    private function asLearner(array $session, string $method): ?array
+    {
+        try {
+            $response = $this->http->request($method, '/api/auth/session/current/', [
+                'cookies' => \GuzzleHttp\Cookie\CookieJar::fromArray(
+                    array_filter($session),
+                    parse_url($this->baseUrl, PHP_URL_HOST) ?: 'localhost',
+                ),
+                'headers' => array_filter(['X-CSRFToken' => $session['kolibri_csrftoken'] ?? null]),
+            ]);
+
+            return json_decode((string) $response->getBody(), true);
+        } catch (GuzzleException $e) {
+            $this->logFailure("{$method} learner session", $e);
+
+            return null;
+        }
     }
 
     /**

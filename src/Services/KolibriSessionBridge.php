@@ -5,6 +5,7 @@ namespace KuboKolibri\Services;
 use App\Models\School;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
+use KuboKolibri\Client\DelegatedSessionUnavailable;
 use KuboKolibri\Client\KolibriClient;
 
 /**
@@ -17,6 +18,9 @@ use KuboKolibri\Client\KolibriClient;
  */
 class KolibriSessionBridge
 {
+    public const COOKIE_PATH = '/kolibri-proxy/';
+    public const COOKIES = ['kolibri', 'kolibri_csrftoken'];
+
     private KolibriClient $client;
     private KolibriProvisioner $provisioner;
 
@@ -34,8 +38,9 @@ class KolibriSessionBridge
      * as ready-to-append Set-Cookie headers (scoped to the proxy path). The
      * learner's password never reaches the browser; the page just loads the
      * proxied content and the cookie authenticates it. If Kolibri isn't ready or
-     * the login fails, `ssoReady` is false and the iframe falls back to Kolibri's
-     * own name-picker.
+     * the login fails, `ssoReady` is false and the headers clear the cookies
+     * instead: on a shared computer they can still hold the previous pupil's
+     * session, and this pupil's work would be recorded under that name.
      *
      * @return array{contentUrl: string, ssoReady: bool, cookieHeaders: string[]}
      */
@@ -66,7 +71,7 @@ class KolibriSessionBridge
         return [
             'contentUrl' => $this->client->proxyRenderUrl($contentNodeId),
             'ssoReady' => (bool) $session,
-            'cookieHeaders' => $session ? $this->sessionCookieHeaders($session) : [],
+            'cookieHeaders' => $session ? $this->sessionCookieHeaders($session) : $this->clearedCookieHeaders(),
         ];
     }
 
@@ -80,11 +85,19 @@ class KolibriSessionBridge
     private function openLearnerSession(User $user, string $facilityId): ?array
     {
         if (config('kubo-kolibri.delegated_session')) {
-            $session = $this->client->openDelegatedSession($user->kolibri_user_id);
-            if ($session) {
-                return $session;
+            try {
+                return $this->client->openDelegatedSession($user->kolibri_user_id);
+            } catch (DelegatedSessionUnavailable $e) {
+                $context = ['user_id' => $user->id, 'reason' => $e->reason];
+                // This account can do more in Kolibri than a learner. The password
+                // would open exactly the session Kolibri just refused to give.
+                if ($e->reason === DelegatedSessionUnavailable::NOT_A_LEARNER) {
+                    Log::warning('Kolibri refused a delegated session', $context);
+
+                    return null;
+                }
+                Log::warning('Kolibri delegated session unavailable, falling back to the derived password. Run `php artisan kolibri:check-session`.', $context);
             }
-            Log::warning('Kolibri delegated session unavailable, falling back to the derived password', ['user_id' => $user->id]);
         }
 
         return $this->client->openSession(
@@ -108,7 +121,7 @@ class KolibriSessionBridge
      */
     private function sessionCookieHeaders(array $session): array
     {
-        $path = '/kolibri-proxy/';
+        $path = self::COOKIE_PATH;
         $headers = ["kolibri={$session['kolibri']}; Path={$path}; HttpOnly; SameSite=Lax"];
 
         if (!empty($session['kolibri_csrftoken'])) {
@@ -116,5 +129,14 @@ class KolibriSessionBridge
         }
 
         return $headers;
+    }
+
+    /** @return string[] */
+    private function clearedCookieHeaders(): array
+    {
+        return array_map(
+            fn (string $name) => "{$name}=; Path=".self::COOKIE_PATH.'; Max-Age=0; SameSite=Lax',
+            self::COOKIES,
+        );
     }
 }
