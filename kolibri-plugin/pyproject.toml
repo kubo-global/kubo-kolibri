@@ -4,12 +4,39 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kolibri-delegated-session"
-version = "0.1.0"
-description = "Kolibri plugin: a facility admin mints a session for a learner, without knowing the learner's password"
+description = "Kolibri plugin: a facility admin opens a session for a learner, without knowing the learner's password"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.6"
-dependencies = []
+dependencies = ["kolibri>=0.17"]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/kubo-global/kubo-kolibri/tree/main/kolibri-plugin"
+Changelog = "https://github.com/kubo-global/kubo-kolibri/blob/main/kolibri-plugin/CHANGELOG.md"
+
+[project.entry-points."kolibri.plugins"]
+kolibri_delegated_session = "kolibri_delegated_session"
 
 [tool.setuptools]
 packages = ["kolibri_delegated_session"]
+
+[tool.setuptools.dynamic]
+version = { attr = "kolibri_delegated_session.__version__" }
+
+# Kolibri's own rules, from its pyproject.toml.
+[tool.ruff]
+line-length = 88
+target-version = "py37"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "C90", "T20", "I", "UP015", "UP024", "UP026", "UP031", "UP032", "UP034", "PIE", "C4", "RET", "FLY", "G", "LOG", "B", "RUF", "SIM", "DTZ", "PLC0415"]
+ignore = ["E203", "E721", "E741", "SIM105", "SIM108", "SIM117", "RUF012"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.isort]
+known-first-party = ["kolibri"]
+force-single-line = true
+order-by-type = false
