@@ -1,7 +1,7 @@
 from kolibri.plugins import KolibriPluginBase
 
 
-class DelegatedSession(KolibriPluginBase):
+class DelegatedSessionPlugin(KolibriPluginBase):
     untranslated_view_urls = "api_urls"
 
     @property

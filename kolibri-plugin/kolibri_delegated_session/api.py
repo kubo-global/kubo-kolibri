@@ -6,6 +6,7 @@ It exists for server-side integrations that embed Kolibri content behind their
 own login. Such an integration already knows who the learner is; without this
 endpoint it can only reach a learner session by knowing the learner's password.
 """
+
 import logging
 import time
 from importlib import import_module
@@ -14,7 +15,14 @@ from django.conf import settings
 from django.contrib.auth import login
 from django.http import HttpRequest
 from django.middleware.csrf import get_token
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
+from rest_framework import serializers
 from rest_framework import status
+from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import BasePermission
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -23,48 +31,58 @@ from kolibri.core.auth.models import FacilityUser
 
 logger = logging.getLogger(__name__)
 
+# The longest a minted session stays valid without a request that renews it.
+# This is Kolibri's own default. Kolibri 0.20 lets a device turn the limit off
+# (AUTO_LOGOUT_TIME = 0), which suits a personal device but not a session that
+# is handed to a shared classroom browser.
+MAX_IDLE_SECONDS = 1200
 
-class DelegatedSessionView(APIView):
-    def post(self, request):
-        caller = request.user
-        if not isinstance(caller, FacilityUser):
-            return _refuse(status.HTTP_403_FORBIDDEN, "NOT_AUTHENTICATED")
 
-        try:
-            target = FacilityUser.objects.get(id=request.data.get("user"))
-        except (FacilityUser.DoesNotExist, ValueError, TypeError):
-            return _refuse(status.HTTP_404_NOT_FOUND, "USER_NOT_FOUND")
+class IsFacilityAdmin(BasePermission):
+    """
+    An admin of their own facility, or a device superuser.
+    """
 
-        may_delegate = caller.is_superuser or caller.has_role_for_collection(
-            [role_kinds.ADMIN], target.facility
+    def has_permission(self, request, view):
+        return request.user.has_role_for_collection(
+            role_kinds.ADMIN, request.user.facility
         )
-        if not may_delegate:
-            return _refuse(status.HTTP_403_FORBIDDEN, "NOT_AN_ADMIN_OF_THIS_FACILITY")
 
-        # A minted session must never carry more rights than a learner has, so an
-        # admin cannot use this to become a coach, another admin or a superuser.
-        if target.is_superuser or target.roles.exists():
-            return _refuse(status.HTTP_403_FORBIDDEN, "TARGET_IS_NOT_A_LEARNER")
+
+class DelegatedSessionSerializer(serializers.Serializer):
+    user = serializers.UUIDField()
+
+
+@method_decorator(never_cache, name="dispatch")
+class DelegatedSessionView(APIView):
+    permission_classes = [IsAuthenticated, IsFacilityAdmin]
+
+    def post(self, request):
+        serializer = DelegatedSessionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        learner = _get_learner(request.user, serializer.validated_data["user"].hex)
 
         learner_request = _fresh_request(request)
-        login(learner_request, target, backend=settings.AUTHENTICATION_BACKENDS[0])
-        learner_request.session["last_session_request"] = int(time.time())
-        learner_request.session.save()
+        login(learner_request, learner, backend=settings.AUTHENTICATION_BACKENDS[0])
+        session = learner_request.session
+        session["last_session_request"] = int(time.time())
+        if settings.SESSION_COOKIE_AGE > MAX_IDLE_SECONDS:
+            session.set_expiry(MAX_IDLE_SECONDS)
+        session.save()
 
         logger.info(
-            "Delegated session: %s (%s) opened a session for learner %s",
-            caller.username,
-            caller.id,
-            target.id,
+            "Delegated session: admin %s opened a session for learner %s",
+            request.user.id,
+            learner.id,
         )
 
         return Response(
             {
-                "user_id": target.id,
-                "facility": target.facility_id,
+                "user_id": learner.id,
+                "facility": learner.facility_id,
                 "session": {
                     "cookie": settings.SESSION_COOKIE_NAME,
-                    "value": learner_request.session.session_key,
+                    "value": session.session_key,
                 },
                 "csrf": {
                     "cookie": settings.CSRF_COOKIE_NAME,
@@ -73,6 +91,28 @@ class DelegatedSessionView(APIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+def _get_learner(caller, user_id):
+    user = FacilityUser.objects.filter(id=user_id).first()
+    # A user of another facility is reported like one that does not exist, so
+    # that an admin cannot probe facilities that are not theirs.
+    if user is None or not caller.has_role_for_collection(
+        role_kinds.ADMIN, user.facility
+    ):
+        raise NotFound()
+
+    # The session must never carry more rights than a learner has. Device
+    # permissions count too: a user without any role can still be a superuser,
+    # or be allowed to manage the content of the device.
+    if user.is_superuser or user.can_manage_content or user.roles.exists():
+        logger.warning(
+            "Delegated session: refused admin %s, user %s is not just a learner",
+            caller.id,
+            user.id,
+        )
+        raise PermissionDenied(code="target_is_not_a_learner")
+    return user
 
 
 def _fresh_request(request):
@@ -88,7 +128,3 @@ def _fresh_request(request):
     }
     fresh.session = import_module(settings.SESSION_ENGINE).SessionStore()
     return fresh
-
-
-def _refuse(code, error_id):
-    return Response([{"id": error_id, "metadata": {}}], status=code)

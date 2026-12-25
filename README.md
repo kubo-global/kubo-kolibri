@@ -214,8 +214,25 @@ on the public internet (e.g. a hosted demo).
 enabled in Kolibri (see [`kolibri-plugin/`](kolibri-plugin/README.md)) and
 `KOLIBRI_DELEGATED_SESSION=true` in KUBO's `.env`, KUBO asks Kolibri for the
 pupil's session as the admin instead of logging in with a derived password. The
-rest of the flow above is unchanged. If Kolibri does not answer, KUBO falls back
-to the derived password and logs a warning.
+rest of the flow above is unchanged. To see whether the plugin is installed and
+working:
+
+```
+php artisan kolibri:check-session
+```
+
+It opens a session for one pupil, checks whose it is, signs it out again, and says
+what to do when something is wrong. If the plugin does not answer while the switch
+is on, pupils can still work: KUBO falls back to the derived password and logs a
+warning with the reason. There is one exception. When Kolibri says the account has
+more rights than a learner, KUBO does not try the password, and the pupil sees that
+the sign-in failed.
+
+`KOLIBRI_LEARNER_SECRET` stays needed, for new accounts and for the fallback.
+
+On a shared computer, signing out of KUBO removes the Kolibri cookies too, and so
+does a failed Kolibri sign-in. The next pupil never continues in the previous
+pupil's session.
 
 The pupil acts as their own Kolibri learner, with learner-only privileges. The
 proxy route is behind KUBO's own auth; it forwards only Kolibri's cookies (never

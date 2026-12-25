@@ -2,10 +2,14 @@
 
 namespace KuboKolibri;
 
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use KuboKolibri\Client\KolibriClient;
 use KuboKolibri\Console\BackfillCurriculumMapTitles;
 use KuboKolibri\Console\CheckContentCommand;
+use KuboKolibri\Console\CheckSessionCommand;
 use KuboKolibri\Console\GenerateChannelCommand;
 use KuboKolibri\Console\InstallCurriculumCommand;
 use KuboKolibri\Console\ProvisionCommand;
@@ -69,6 +73,14 @@ class KuboKolibriServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
         $this->loadViewsFrom(__DIR__ . '/../resources/views', 'kubo-kolibri');
 
+        // Signing out of KUBO also takes the Kolibri session off the computer, so
+        // the next person to sign in does not continue as this pupil.
+        Event::listen(Logout::class, function () {
+            foreach (KolibriSessionBridge::COOKIES as $name) {
+                Cookie::queue(Cookie::forget($name, KolibriSessionBridge::COOKIE_PATH));
+            }
+        });
+
         if ($this->app->runningInConsole()) {
             $this->publishes([
                 __DIR__ . '/Config/kubo-kolibri.php' => config_path('kubo-kolibri.php'),
@@ -80,6 +92,7 @@ class KuboKolibriServiceProvider extends ServiceProvider
                 ReconcileCommand::class,
                 ProvisionCommand::class,
                 CheckContentCommand::class,
+                CheckSessionCommand::class,
                 InstallCurriculumCommand::class,
                 BackfillCurriculumMapTitles::class,
                 RemoveCurriculumMapsByKeyword::class,

@@ -1,0 +1,66 @@
+name: Kolibri plugin
+
+# Lints and tests the plugin in kolibri-plugin/ on every Kolibri release line it
+# supports, and builds the wheel a school installs. The PHP bridge is tested in
+# kubo-school-platform.
+
+on:
+  push:
+    branches: [main]
+    paths: ["kolibri-plugin/**", ".github/workflows/kolibri-plugin.yml"]
+  pull_request:
+    paths: ["kolibri-plugin/**", ".github/workflows/kolibri-plugin.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: kolibri-plugin
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install ruff==0.17.6
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kolibri: "0.17.5", python: "3.11" }
+          - { kolibri: "0.18.4", python: "3.12" }
+          - { kolibri: "0.19.5", python: "3.13" }
+    env:
+      KOLIBRI_HOME: /tmp/kolibri-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: mkdir -p "$KOLIBRI_HOME"
+      - run: pip install setuptools kolibri==${{ matrix.kolibri }} .
+      - run: kolibri plugin enable kolibri_delegated_session
+      - run: kolibri manage test kolibri_delegated_session
+
+  wheel:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip wheel --no-deps --wheel-dir dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kolibri-delegated-session-wheel
+          path: kolibri-plugin/dist/*.whl
