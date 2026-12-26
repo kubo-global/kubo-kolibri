@@ -1,13 +1,24 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=80"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "kolibri-delegated-session"
-description = "Kolibri plugin: a facility admin opens a session for a learner, without knowing the learner's password"
+name = "kolibri-delegated-session-plugin"
+description = "Kolibri plugin that lets a facility admin open a session for a learner without knowing the learner's password"
 readme = "README.md"
-license = { text = "MIT" }
-requires-python = ">=3.6"
+requires-python = ">=3.6, <3.15"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "KUBO" }]
+keywords = ["kolibri", "session", "integration"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: Django",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+    "Topic :: Education :: Computer Aided Instruction (CAI)",
+]
 dependencies = ["kolibri>=0.17"]
 dynamic = ["version"]
 
@@ -16,13 +27,31 @@ Homepage = "https://github.com/kubo-global/kubo-kolibri/tree/main/kolibri-plugin
 Changelog = "https://github.com/kubo-global/kubo-kolibri/blob/main/kolibri-plugin/CHANGELOG.md"
 
 [project.entry-points."kolibri.plugins"]
-kolibri_delegated_session = "kolibri_delegated_session"
+kolibri_delegated_session_plugin = "kolibri_delegated_session_plugin"
+
+[dependency-groups]
+lint = ["ruff"]
+test = ["pytest", "pytest-django", "pytest-env"]
 
 [tool.setuptools]
-packages = ["kolibri_delegated_session"]
+packages = ["kolibri_delegated_session_plugin"]
 
 [tool.setuptools.dynamic]
-version = { attr = "kolibri_delegated_session.__version__" }
+version = { attr = "kolibri_delegated_session_plugin.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["test/"]
+django_find_project = false
+env = [
+    "DJANGO_SETTINGS_MODULE=kolibri.deployment.default.settings.test",
+    "KOLIBRI_HOME=.kolibri",
+]
+filterwarnings = [
+    "ignore:::kolibri.*:",
+    "ignore:::django.*:",
+    "ignore:::rest_framework.*:",
+    "ignore:::morango.*:",
+]
 
 # Kolibri's own rules, from its pyproject.toml.
 [tool.ruff]
@@ -30,13 +59,18 @@ line-length = 88
 target-version = "py37"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "C90", "T20", "I", "UP015", "UP024", "UP026", "UP031", "UP032", "UP034", "PIE", "C4", "RET", "FLY", "G", "LOG", "B", "RUF", "SIM", "DTZ", "PLC0415"]
-ignore = ["E203", "E721", "E741", "SIM105", "SIM108", "SIM117", "RUF012"]
+preview = true
+explicit-preview-rules = true
+select = ["E", "F", "W", "C90", "T20", "I", "UP015", "UP024", "UP026", "UP031", "UP032", "UP034", "PIE", "C4", "RET", "FLY", "G", "LOG", "B", "RUF", "SIM", "DTZ", "PLC0415", "PLW1514"]
+ignore = ["E203", "E721", "E741", "SIM105", "SIM108", "SIM117"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 160
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
 
 [tool.ruff.lint.isort]
-known-first-party = ["kolibri"]
+known-first-party = ["kolibri", "kolibri_delegated_session_plugin"]
 force-single-line = true
 order-by-type = false

@@ -210,7 +210,7 @@ on the public internet (e.g. a hosted demo).
       │<───────────────────────────                            │
 ```
 
-**Without the derived password.** With the `kolibri-delegated-session` plugin
+**Without the derived password.** With the `kolibri-delegated-session-plugin`
 enabled in Kolibri (see [`kolibri-plugin/`](kolibri-plugin/README.md)) and
 `KOLIBRI_DELEGATED_SESSION=true` in KUBO's `.env`, KUBO asks Kolibri for the
 pupil's session as the admin instead of logging in with a derived password. The

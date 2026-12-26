@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- The package is now `kolibri-delegated-session-plugin`, and the plugin
+  `kolibri_delegated_session_plugin`, like Kolibri's own plugins. The address of
+  the endpoint is the same. If an earlier version is installed, disable and
+  uninstall `kolibri_delegated_session` first.
+- The answer no longer repeats the user id and the facility.
+- The tests moved to `test/` and also run inside Kolibri's own repository.
+
 ## 0.2.0
 
 ### Security

@@ -1,8 +1,8 @@
 name: Kolibri plugin
 
 # Lints and tests the plugin in kolibri-plugin/ on every Kolibri release line it
-# supports, and builds the wheel a school installs. The PHP bridge is tested in
-# kubo-school-platform.
+# supports and on Kolibri's development branch, and builds the wheel a school
+# installs. The PHP bridge is tested in kubo-school-platform.
 
 on:
   push:
@@ -10,6 +10,9 @@ on:
     paths: ["kolibri-plugin/**", ".github/workflows/kolibri-plugin.yml"]
   pull_request:
     paths: ["kolibri-plugin/**", ".github/workflows/kolibri-plugin.yml"]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -43,26 +48,57 @@ jobs:
       KOLIBRI_HOME: /tmp/kolibri-test
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
       - run: mkdir -p "$KOLIBRI_HOME"
       - run: pip install setuptools kolibri==${{ matrix.kolibri }} .
-      - run: kolibri plugin enable kolibri_delegated_session
-      # Away from the source: next to it, Python sees the plugin twice.
-      - run: kolibri manage test kolibri_delegated_session
-        working-directory: /tmp
+      - run: kolibri plugin enable kolibri_delegated_session_plugin
+      - run: kolibri manage test test
+
+  # The plugin as a package in Kolibri's own repository, by the recipe in its
+  # docs/howtos/python_monorepo.md. A change in Kolibri must not block a pull
+  # request here, so it only fails the weekly run and main.
+  kolibri-develop:
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    env:
+      KOLIBRI_HOME: .kolibri
+    defaults:
+      run:
+        working-directory: kolibri/python_packages/kolibri-delegated-session-plugin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: learningequality/kolibri
+          ref: develop
+          path: kolibri
+          persist-credentials: false
+      - run: cp -r kolibri-plugin kolibri/python_packages/kolibri-delegated-session-plugin
+        working-directory: .
+      - run: printf '\n[tool.uv.sources]\nkolibri = { workspace = true }\n' >> pyproject.toml
+      - run: pip install uv
+      - run: uv sync --group test --python 3.10 --all-packages
+      - run: mkdir -p .kolibri && uv run --no-sync kolibri plugin enable kolibri_delegated_session_plugin
+      - run: uv run --no-sync python -O -m pytest
 
   wheel:
     runs-on: ubuntu-latest
     needs: [lint, test]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - run: pip wheel --no-deps --wheel-dir dist .
       - uses: actions/upload-artifact@v4
         with:
-          name: kolibri-delegated-session-wheel
+          name: kolibri-delegated-session-plugin-wheel
           path: kolibri-plugin/dist/*.whl
