@@ -1,88 +1,47 @@
-# kolibri-delegated-session
+# Kolibri Delegated Session Plugin
 
-A small Kolibri plugin with one endpoint: a signed-in facility admin asks Kolibri
-for a session that belongs to a learner of their facility.
+## What is this?
 
-It is meant for server-side integrations that show Kolibri content behind their
-own login, such as a school management system that already knows which pupil is
-at the screen. Without it, the only way to a learner session is the learner's
-password, so the integration has to know or set that password. With it, password
-management stays inside Kolibri.
+A Kolibri plugin with one endpoint: a signed-in facility admin asks for a session
+that belongs to a learner of their facility.
 
-Nothing in the plugin is specific to KUBO.
+It is for systems that show Kolibri content behind their own login, such as a
+school management system that already knows which learner is at the screen.
+Without it, such a system can only reach a learner's session with the learner's
+password, so it has to know or set that password. With it, passwords stay inside
+Kolibri.
 
-## Kolibri versions
+It has no settings, no database tables and no frontend, and needs no internet.
 
-| Kolibri | Plugin tests | Real server |
-|---|---|---|
-| 0.17.5 | pass | not tried |
-| 0.18.4 | pass | not tried |
-| 0.19.5 | pass | works, from pip and from the Debian package on Debian 12 |
-| 0.20.0 beta 1 | pass | works, from pip |
+## How can I install this plugin?
 
-Kolibri 0.16 and older do not work.
+1. Build the wheel, on any computer with Python and internet:
 
-## Install
+   `pip wheel --no-deps --wheel-dir dist ./kolibri-plugin`
 
-The plugin is one small file, a wheel, and needs no internet. Build it once on
-any computer with Python and carry it to the school:
+2. Install it into the Python that runs Kolibri. For Kolibri from the Debian
+   package, as on most Raspberry Pis, that is the system Python:
 
-```
-pip wheel --no-deps --wheel-dir dist ./kolibri-plugin
-```
+   `sudo pip install --no-index --break-system-packages kolibri_delegated_session_plugin-*.whl`
 
-Install it into the Python that runs Kolibri. If Kolibri came from the Debian
-package, as on most Raspberry Pis, that is the system Python:
+   Leave out `--break-system-packages` on Debian 11. For Kolibri in a virtual
+   environment, use the `pip` of that environment, without `sudo`.
 
-```
-sudo pip install --no-index --break-system-packages kolibri_delegated_session-*.whl
-```
+3. Enable it, as the user that runs Kolibri (`cat /etc/kolibri/username`):
 
-Debian 11 has an older `pip`: leave out `--break-system-packages` there. If
-Kolibri runs from its own virtual environment, use the `pip` of that environment
-without `sudo` or that option. When `pip` says it cannot find `kolibri`, it is
-not the Python that runs Kolibri.
+   `kolibri plugin enable kolibri_delegated_session_plugin`
 
-Then enable the plugin as the user that runs Kolibri, and restart Kolibri:
+4. Restart Kolibri: `sudo systemctl restart kolibri`, or `kolibri-server` if that
+   package is installed.
 
-```
-kolibri plugin enable kolibri_delegated_session
-kolibri plugin list
-```
+To upgrade, repeat steps 1, 2 and 4. After an upgrade of Kolibri or of the
+operating system, check that `kolibri plugin list` still shows the plugin: a new
+Python version does not see what was installed for the old one.
 
-With the Debian package, `cat /etc/kolibri/username` tells which user that is,
-and `sudo systemctl restart kolibri` restarts it (`kolibri-server` if that
-package is installed). Enabling it as another user changes that user's own
-Kolibri settings and not the ones the server reads.
+To remove it, run `kolibri plugin disable kolibri_delegated_session_plugin`,
+uninstall it with `pip`, and restart Kolibri.
 
-### With KUBO
-
-```
-php artisan kolibri:check-session
-```
-
-It opens a session for one pupil, checks whose it is, signs it out again, and
-says what to do if any of that fails. Then set `KOLIBRI_DELEGATED_SESSION=true`
-in KUBO's `.env`.
-
-### Upgrade
-
-Install the new wheel in the same way and restart Kolibri. The plugin stores
-nothing, so there is nothing to migrate. After an upgrade of Kolibri or of the
-operating system, check with `kolibri plugin list` that it is still there: a new
-Python version does not see the old installation, and Kolibri then starts without
-the plugin and disables it. Install and enable it again.
-
-### Remove
-
-```
-kolibri plugin disable kolibri_delegated_session
-sudo pip uninstall --break-system-packages kolibri-delegated-session
-```
-
-Restart Kolibri. In KUBO, first set `KOLIBRI_DELEGATED_SESSION=false`.
-
-## The endpoint
+## Usage
 
 ```
 POST /delegated-session/api/session/
@@ -93,79 +52,85 @@ X-CSRFToken: <token>
 ```
 
 ```
-201
+201 Created
+
 {
-  "user_id": "...",
-  "facility": "...",
   "session": { "cookie": "kolibri", "value": "<session key>" },
-  "csrf":    { "cookie": "kolibri_csrftoken", "token": "<token>" }
+  "csrf": { "cookie": "kolibri_csrftoken", "token": "<token>" }
 }
 ```
 
-The caller places the two values as cookies in front of the learner's browser.
-The response body carries a live session key: call this over localhost or TLS,
-and do not log it.
+The caller sets the two cookies in the learner's browser, on the address where
+that browser reaches Kolibri. The response carries a live session key: use
+localhost or TLS, and do not log it.
 
-Errors have the shape of Kolibri's own, `[{ "id": "...", "metadata": {} }]`:
+Errors have the same shape as Kolibri's own, `[{ "id": "...", "metadata": {} }]`:
 
 | Status | `id` | When |
 |---|---|---|
-| 400 | `REQUIRED`, `INVALID`, `NULL` | no user id, or not a valid one |
-| 403 | `NOT_AUTHENTICATED` | no signed-in user |
-| 403 | `PERMISSION_DENIED` | caller is not a facility admin, or the CSRF token is missing |
-| 403 | `TARGET_IS_NOT_A_LEARNER` | target has a role or device permissions |
+| 400 | `REQUIRED`, `NULL`, `INVALID` | no user id, or not a valid one |
+| 403 | `NOT_AUTHENTICATED` | nobody is signed in |
+| 403 | `PERMISSION_DENIED` | the caller is not an admin, or the CSRF token is missing |
+| 403 | `TARGET_IS_NOT_A_LEARNER` | the user has a role or device permissions |
 | 404 | `NOT_FOUND` | no such user in a facility the caller is an admin of |
 
-## Rules
+## Security
 
-- The caller must be a device superuser, or an admin of the facility the learner
-  belongs to. Coaches and learners are refused.
-- A session is only opened for a learner. A user with any role or any device
-  permission is refused, so the endpoint cannot be used to gain rights.
-- Deleted users are not found, and Kolibri ends their open sessions itself.
-- The caller's own session is left as it was.
-- Every session is written to Kolibri's log with the ids of the admin and the
-  learner, without names. It goes through Django's regular `login`, so the usual
-  sign-in signals fire.
+- **Who may ask.** An admin of the learner's facility, or a device superuser. Both
+  can already set that learner's password in Kolibri and sign in with it, so this
+  gives them no new reach.
+- **For whom.** Learners only. A user with any role or device permission is
+  refused, so the endpoint cannot be used to gain rights.
+- **What it gives.** An ordinary learner session, opened with Django's `login`. It
+  can do what the learner can do. Kolibri has no session limited to content.
+- **How long.** Until sign-out, or 20 minutes without use, also on a device where
+  Kolibri 0.20 is set to never sign anyone out. An open Kolibri page counts as use.
+- **What it records.** One line in Kolibri's log for each session and each refused
+  user, with ids and no names.
 
-A facility admin can already set a learner's password in Kolibri and sign in with
-it. This endpoint gives the same reach without changing the password, and leaves
-a line in the log.
+The admin's own session does not change. On a shared computer, the calling system
+has to remove the two cookies when its own user signs out.
 
-There is no rate limit. Only an admin can call it, and a whole class opening an
-exercise at the same moment is normal use.
+## Which versions of Kolibri?
 
-## How long a session lives
+Kolibri 0.17 and later.
 
-It is an ordinary Kolibri learner session. It ends:
+| Kolibri | Automatic tests | Running server, 40 learners at once |
+|---|---|---|
+| 0.17.5 | pass | works |
+| 0.18.4 | pass | works |
+| 0.19.5 | pass | works, also with `kolibri-server` (nginx and uwsgi) |
+| 0.20.0 beta 1 | pass | works |
+| `develop` | pass, as a package in Kolibri's own repository | not tried |
 
-- when it is signed out: `DELETE /api/auth/session/current/` with its own cookies
-- after 20 minutes without use, or sooner if the device is set to less
-- when the learner is deleted
+On 0.19.5, two learners also did an exercise one after the other in the same
+browser, and each answer was saved on the right account.
 
-An open Kolibri page counts as use, because it calls Kolibri every few minutes.
-On a shared computer, the integration has to remove the cookies when its own user
-signs out.
+It has not been tried on a Raspberry Pi yet.
 
-The session is not narrowed to content: it can do everything the learner can,
-such as change their own profile where the facility allows that. Kolibri has no
-narrower session to offer today.
+## Development
 
-## Tests
-
-Run them in a scratch `KOLIBRI_HOME`, not in the home of a live Kolibri: the test
-setup clears Kolibri's on-disk cache. Install the plugin first, and run them from
-another folder than this one, or Python finds the plugin twice.
+The package follows the recipe for Kolibri's own plugins in
+[`python_packages/`](https://github.com/learningequality/kolibri/tree/develop/python_packages),
+and Kolibri's lint rules. To run the tests against a released Kolibri, use a
+scratch home, never that of a live Kolibri:
 
 ```
-export KOLIBRI_HOME=/tmp/kolibri-test
-mkdir -p $KOLIBRI_HOME
-kolibri plugin enable kolibri_delegated_session
-kolibri manage test kolibri_delegated_session
+export KOLIBRI_HOME=/tmp/kolibri-test && mkdir -p $KOLIBRI_HOME
+pip install kolibri setuptools .
+kolibri plugin enable kolibri_delegated_session_plugin
+kolibri manage test test
 ```
 
-The code follows Kolibri's own lint rules: `ruff check .` and `ruff format .`
+GitHub runs them on every supported release, and each week against Kolibri's
+`develop`, so that a change there shows up before it reaches a school.
 
-## License
+## Use with KUBO
 
-MIT, like Kolibri.
+Install the plugin, then let KUBO try it:
+
+`php artisan kolibri:check-session`
+
+It opens a session for one pupil, checks whose it is, signs it out, and says what
+to do if any of that fails. When it works, set `KOLIBRI_DELEGATED_SESSION=true` in
+KUBO's `.env`. Set it back to `false` before you remove the plugin.

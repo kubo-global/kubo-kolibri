@@ -8,7 +8,7 @@ use KuboKolibri\Client\DelegatedSessionUnavailable;
 use KuboKolibri\Client\KolibriClient;
 
 /**
- * Tries the kolibri-delegated-session plugin for real: opens a session for one
+ * Tries the kolibri-delegated-session-plugin for real: opens a session for one
  * pupil, asks Kolibri whose session it is, and signs it out again.
  */
 class CheckSessionCommand extends Command

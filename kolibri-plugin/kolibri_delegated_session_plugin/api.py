@@ -8,7 +8,6 @@ endpoint it can only reach a learner session by knowing the learner's password.
 """
 
 import logging
-import time
 from importlib import import_module
 
 from django.conf import settings
@@ -55,7 +54,7 @@ class DelegatedSessionSerializer(serializers.Serializer):
 
 @method_decorator(never_cache, name="dispatch")
 class DelegatedSessionView(APIView):
-    permission_classes = [IsAuthenticated, IsFacilityAdmin]
+    permission_classes = (IsAuthenticated, IsFacilityAdmin)
 
     def post(self, request):
         serializer = DelegatedSessionSerializer(data=request.data)
@@ -65,7 +64,6 @@ class DelegatedSessionView(APIView):
         learner_request = _fresh_request(request)
         login(learner_request, learner, backend=settings.AUTHENTICATION_BACKENDS[0])
         session = learner_request.session
-        session["last_session_request"] = int(time.time())
         if settings.SESSION_COOKIE_AGE > MAX_IDLE_SECONDS:
             session.set_expiry(MAX_IDLE_SECONDS)
         session.save()
@@ -78,8 +76,6 @@ class DelegatedSessionView(APIView):
 
         return Response(
             {
-                "user_id": learner.id,
-                "facility": learner.facility_id,
                 "session": {
                     "cookie": settings.SESSION_COOKIE_NAME,
                     "value": session.session_key,
