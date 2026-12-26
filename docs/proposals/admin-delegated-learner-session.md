@@ -1,115 +1,69 @@
-# Proposal: an admin-delegated learner session for embedding Kolibri
+# Proposal: open a learner session as an admin
 
-*Status: request for comment, addressed to Learning Equality. Written from the
-kubo-kolibri bridge, but the primitive it asks for is not KUBO-specific.*
+*Status: request for comment, addressed to Learning Equality.*
 
-*Update: the endpoint sketched below now exists as a Kolibri plugin,
-[`kolibri-plugin/`](../../kolibri-plugin/README.md), built on the plugin API and
-tested against Kolibri 0.17 to 0.19 and the 0.20 beta. It shows the shape we have in mind and lets us run
-without the password workaround. What a plugin cannot give is a session narrowed
-to content playback; that part still needs Kolibri itself.*
+## In short
 
-## Summary
-
-We would like a supported way for a trusted server-side integration, holding
-facility-admin credentials, to obtain a scoped Kolibri **session for a specific
-facility user** without knowing or setting that user's password. One endpoint —
-"as this admin, mint a session for facility user `X`" — would let external tools
-embed Kolibri content on behalf of a signed-in learner cleanly, and would let us
-delete a password-derivation workaround we are not happy shipping.
-
-## Context: what we are building
-
-KUBO is an offline-first school management platform. **kubo-kolibri** is a bridge
-that maps a school's curriculum onto Kolibri content nodes and serves Kolibri's
-exercises and videos *inside* KUBO's own UI, so a pupil never has to learn or log
-into a second tool. KUBO and Kolibri run on the same machine (a classroom
-Raspberry Pi, or a single server), Kolibri bound to localhost.
-
-A pupil is already authenticated in KUBO. When they open an exercise, KUBO needs
-the browser to carry a **Kolibri learner session** for *that* pupil, so Kolibri
-renders and logs progress against the right account.
+A system that shows Kolibri content behind its own login needs a Kolibri session
+for the learner at the screen. Today it can only get one with the learner's
+password. We built a small plugin that lets a facility admin ask for that session
+instead. It works, and we would like to know whether this belongs in Kolibri, and
+in what form.
 
 ## The problem
 
-Kolibri authenticates a session with `POST /api/auth/session/` using a
-username + password. There is no admin-facing way we could find to say "I am the
-facility superuser; issue a session for facility user `X`." So to establish a
-learner's session server-side, the integration must **know that learner's
-password**.
+KUBO is an offline-first school management platform. It runs next to Kolibri on
+the same machine in the school, often a Raspberry Pi. Pupils open Kolibri
+exercises inside KUBO, where they are already signed in.
 
-## What we do today (the workaround we want to remove)
+For Kolibri to record progress on the right account, the browser needs a session
+for that pupil. `POST /api/auth/session/` asks for a password, so KUBO has to know
+it. It therefore sets every pupil's Kolibri password to a value derived from one
+shared secret. If that secret leaks, so do all the passwords. No system that only
+shows content should be in charge of passwords.
 
-At provisioning time we set each learner's Kolibri password to a value derived
-from a single shared secret and the KUBO user id:
+## What we built
 
-```
-password = substr(sha256(KOLIBRI_LEARNER_SECRET . user_id), 0, 16)
-```
-
-Then, when a pupil opens an exercise, KUBO re-derives that password server-side,
-calls `POST /api/auth/session/` as the learner, takes the resulting Kolibri
-session cookie, and hands **only that cookie** to the browser, scoped (HttpOnly)
-to the reverse-proxy path the pupil's exercises load through. The pupil never
-sees or types a Kolibri password.
-
-This works, and we have hardened it (learner-only privileges, cookie isolation,
-an SSRF-guarded proxy). But the shared secret is a real weakness: if
-`KOLIBRI_LEARNER_SECRET` leaks, **every** learner's password is derivable. It
-also means we control learner passwords, which is not something an embedding tool
-should have to do.
-
-## What would make this clean
-
-A single admin-authenticated endpoint that mints a session for a named facility
-user. Sketch, not a spec:
+[`kolibri-plugin/`](../../kolibri-plugin/README.md): one endpoint, less than 150
+lines, no models, no settings, no frontend.
 
 ```
-POST /api/auth/delegated-session/
-Authorization: <facility-admin session>
-{ "user": "<facility_user_id>" }
-
-201 Set-Cookie: kolibri=<session>; HttpOnly; ...
-{ "user_id": "...", "facility": "...", "roles": ["learner"] }
+POST /delegated-session/api/session/   as a facility admin
+{ "user": "<facility user id>" }
 ```
 
-Properties that would matter to us:
+It answers with a session key and a CSRF token for that learner. Its limits:
 
-- **Admin-gated.** Only a session with an appropriate facility role (e.g.
-  superuser / admin) may call it, and only for users within its own facility.
-- **No password knowledge.** The caller never needs, sets, or derives the
-  learner's password. Password management stays entirely inside Kolibri.
-- **Scoped and short-lived is fine.** A session good only for content playback
-  and progress logging, expiring quickly, is exactly what an embed needs.
-- **Auditable.** The mint is an admin action Kolibri can log.
+- The caller must be an admin of the learner's facility. Such an admin can already
+  set the learner's password and sign in with it, so nobody gains new reach.
+- Only learners. Anyone with a role or device permission is refused.
+- The session ends at sign-out, or after 20 minutes without use.
+- Every session is logged, with ids only.
 
-With this, the bridge drops password derivation entirely: KUBO already holds
-admin credentials for provisioning, so it would ask Kolibri for a learner session
-directly, per pupil, at exercise time.
+It is tested on Kolibri 0.17 to 0.20 beta 1. We also placed it in
+`python_packages/` on a copy of `develop`, following `python_monorepo.md`. The only
+change needed was the `[tool.uv.sources]` entry from that guide. Its tests and
+Kolibri's lint rules pass there.
 
-## Two smaller asks that would compound
+## Why not the OpenID Connect plugin?
 
-1. **A documented embed / iframe contract.** We currently render Kolibri content
-   through a same-origin reverse proxy and inject a little CSS/JS to fit it into
-   KUBO's chrome. A supported "embedded content" mode with a stable
-   `postMessage` progress contract (started / answered / mastered) would let us
-   drop the HTML rewriting and read progress events directly.
+It is the right choice when a school already has an identity provider. For a
+system next to Kolibri it asks for more:
 
-2. **Progress reads keyed by content, for a set of learners.** We already read
-   `contentsummarylog` / `attemptlog` / `masterylog` per user. A batch read
-   ("mastery for these learners on these content nodes") would make classroom
-   progress sync cheaper at scale.
+- The school system has to become an OpenID Connect provider, and the browser has
+  to reach both systems at addresses that each of them knows. On a school network
+  without fixed names that breaks easily.
+- It finds the user by username, over all facilities, and creates one when there
+  is none. An integration that already holds the facility user id wants exactly
+  that user, or an error.
 
-## Why this is worth it beyond KUBO
+## Questions for Learning Equality
 
-Any LMS or SIS that wants to present Kolibri content to already-authenticated
-learners hits this same wall and, we suspect, works around it the same way.
-A first-class admin-delegated session turns "embed Kolibri behind our own login"
-from a per-integration hack into a supported pattern — which is squarely the
-kind of adoption Kolibri's API surface is meant to enable.
+1. Is there already a supported way to do this that we missed?
+2. If not, would you want it in Kolibri: in `kolibri.core.auth`, as a package in
+   `python_packages/`, or as a plugin that others maintain?
+3. The session can do everything the learner can. An embedded exercise needs only
+   content and progress. Would a narrower session be welcome? A plugin cannot add
+   that by itself.
 
-## Origin
-
-This continues work started in 2017 at The Swallow school in The Gambia, mapping
-KA Lite content to the Gambian mathematics curriculum. The bridge is the piece
-that was always missing; this endpoint is the piece the bridge is missing.
+We are glad to do the work, in the form you prefer.

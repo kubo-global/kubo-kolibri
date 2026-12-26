@@ -13,13 +13,12 @@ from kolibri.core.auth.models import Facility
 from kolibri.core.auth.models import FacilityUser
 from kolibri.core.device.models import DevicePermissions
 from kolibri.core.device.utils import provision_device
-
-from .api import MAX_IDLE_SECONDS
+from kolibri_delegated_session_plugin.api import MAX_IDLE_SECONDS
 
 PASSWORD = "a-password-only-the-test-knows"
 
 
-class DelegatedSessionTest(APITestCase):
+class DelegatedSessionTestCase(APITestCase):
     databases = "__all__"
 
     @classmethod
@@ -55,7 +54,7 @@ class DelegatedSessionTest(APITestCase):
 
     def _post(self, body):
         return self.client.post(
-            reverse("kolibri:kolibri_delegated_session:delegated_session"),
+            reverse("kolibri:kolibri_delegated_session_plugin:delegated_session"),
             body,
             format="json",
         )
@@ -74,7 +73,6 @@ class DelegatedSessionTest(APITestCase):
         response = self._mint(self.admin, self.learner)
 
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["user_id"], self.learner.id)
         session = self._whoami(response.data).data
         self.assertEqual(session["user_id"], self.learner.id)
         self.assertEqual(session["kind"], ["learner"])
@@ -111,7 +109,7 @@ class DelegatedSessionTest(APITestCase):
         self._login(self.admin, browser)
 
         response = browser.post(
-            reverse("kolibri:kolibri_delegated_session:delegated_session"),
+            reverse("kolibri:kolibri_delegated_session_plugin:delegated_session"),
             {"user": self.learner.id},
             format="json",
         )
@@ -142,7 +140,7 @@ class DelegatedSessionTest(APITestCase):
         self.assertEqual(session.get_expiry_age(), MAX_IDLE_SECONDS)
 
     def test_every_session_is_logged_without_names_or_the_session_key(self):
-        with self.assertLogs("kolibri_delegated_session", "INFO") as logs:
+        with self.assertLogs("kolibri_delegated_session_plugin", "INFO") as logs:
             minted = self._mint(self.admin, self.learner).data
 
         line = "\n".join(logs.output)

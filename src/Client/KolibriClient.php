@@ -116,7 +116,7 @@ class KolibriClient
     /**
      * Ask Kolibri for a session that belongs to a learner, as the admin this
      * client is signed in as, without knowing the learner's password. Needs the
-     * kolibri-delegated-session plugin (kolibri-plugin/ in this repo) enabled in
+     * kolibri-delegated-session-plugin (kolibri-plugin/ in this repo) enabled in
      * Kolibri. The client's own (admin) session is untouched.
      *
      * @return array{kolibri: string, kolibri_csrftoken: ?string}
